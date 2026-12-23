@@ -113,6 +113,8 @@ export default function ChatPage({ user, onLogout }) {
         setConversations(list);
         if (list.length > 0) {
           setActiveId(list[0].id);
+          activeIdRef.current = list[0].id;
+          setModel(list[0].model === 'pro' ? 'pro' : 'flash');
           autoScrollRef.current = true;
           loadMessages(list[0].id);
         }
@@ -284,6 +286,8 @@ export default function ChatPage({ user, onLogout }) {
     setSidebarOpen(false);
     if (id === activeIdRef.current && !streamingRef.current) return;
     if (streamingRef.current) stopStreaming();
+    const target = conversations.find((c) => c.id === id);
+    if (target?.model) setModel(target.model === 'pro' ? 'pro' : 'flash');
     setActiveId(id);
     activeIdRef.current = id;
     setMessages([]);
@@ -313,6 +317,7 @@ export default function ChatPage({ user, onLogout }) {
         if (remaining.length > 0) {
           setActiveId(remaining[0].id);
           activeIdRef.current = remaining[0].id;
+          setModel(remaining[0].model === 'pro' ? 'pro' : 'flash');
           setMessages([]);
           autoScrollRef.current = true;
           loadMessages(remaining[0].id);
