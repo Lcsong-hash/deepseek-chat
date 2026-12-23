@@ -52,6 +52,7 @@ function ConversationItem({ item, active, onSelect, onRename, onDelete }) {
           maxLength={60}
           disabled={saving}
           onChange={(e) => setDraft(e.target.value)}
+          onFocus={(e) => e.currentTarget.select()}
           onBlur={submitRename}
           onClick={(e) => e.stopPropagation()}
           onKeyDown={(e) => {
