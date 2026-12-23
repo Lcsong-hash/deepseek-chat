@@ -224,9 +224,12 @@ docker compose config -q
 
 详见 [`docs/GITFLOW.md`](docs/GITFLOW.md)。
 
-- `main`：仅包含初始基线提交与最终发布合并（对应 PR），禁止直接开发 / 推送。
-- `dev`：集成分支，各功能分支 `--no-ff` 合并至此。
-- `feature/*`：每个任务从 `dev` 切出，完成后合并回 `dev` 并删除。
+**远程仓库**：<https://github.com/Lcsong-hash/deepseek-chat>
+
+- `main`：受保护的生产分支，仅包含初始基线提交与经 PR 合入的发布合并，已开启分支保护（禁止直接推送 / Force push / 删除，所有变更必须走 Pull Request）。
+- `dev`：集成分支，各功能分支 `--no-ff` 合并至此；功能齐备后推送并提交 PR 合入 `main`。
+- `feature/*`：每个任务从 `dev` 切出，完成后合并回 `dev`；远程仓库保留了各功能分支的最终提交便于查看。
+- 合并记录：PR [#1](https://github.com/Lcsong-hash/deepseek-chat/pull/1)（`dev` → `main`，发布 `v1.0.0`）。
 
 查看分支图：
 
