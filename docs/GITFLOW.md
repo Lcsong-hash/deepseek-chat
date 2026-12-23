@@ -34,15 +34,31 @@ git push origin dev
 # 在代码托管平台从 dev -> main 创建 Pull Request，评审通过后 Merge
 ```
 
-## 3. 远程仓库保护配置（main）
+## 3. 远程仓库（GitHub）与 main 分支保护配置
 
-在 GitHub / Gitee / GitLab 的仓库设置中：
+远程仓库：<https://github.com/Lcsong-hash/deepseek-chat>（SSH：`git@github.com:Lcsong-hash/deepseek-chat.git`）
 
-1. **Protected branches**：将 `main` 设为受保护分支，禁止 Force push、禁止删除。
-2. **不允许直接推送**：勾选 “Restrict pushes that create matching branches / 不允许直接 push”，仅允许通过 Pull Request 合入。
-3. **PR 合并条件**：至少 1 人 Review 通过；状态检查（前端 `npm run build`、后端 `pytest`）通过后才允许合并。
-4. `dev` 同样禁止 force push，日常开发只能通过 feature 分支合并进入。
-5. 合并策略：使用 **Create a merge commit**（保留 `--no-ff` 历史），与本地 Gitflow 保持一致。
+`main` 分支已通过 GitHub Branch Protection 实际配置并生效，规则如下：
+
+| 规则 | 配置值 | 作用 |
+| --- | --- | --- |
+| Require a pull request before merging | 开启 | 任何改动必须经 PR 合入，**禁止直接推送 / 修改** |
+| Dismiss stale pull request approvals when new commits are pushed | 开启 | 新提交后旧的批准失效 |
+| Require conversation resolution before merging | 开启 | 评审意见全部解决才可合并 |
+| Do not allow bypassing the above settings（enforce admins） | 开启 | 管理员同样不能绕过 |
+| Allow force pushes | 关闭 | 禁止强推改写历史 |
+| Allow deletions | 关闭 | **禁止删除 main 分支** |
+| Allow specified actors to bypass / Lock branch | 默认关闭 | 无白名单豁免 |
+
+> 说明：批准人数设为 0，因为单人项目无法给自己的 PR 点 Approve；若要更严格，可在仓库 Settings → Branches 中把 “Require approvals” 设为 1，并邀请同学/老师作为 Reviewer。
+
+已实际验证保护规则生效（直接推送 `dev` 到 `main` 被拒绝）：
+
+```text
+remote: error: GH006: Protected branch update failed for refs/heads/main.
+remote: - Changes must be made through a pull request.
+ ! [remote rejected] ... -> main (protected branch hook declined)
+```
 
 ## 4. 提交信息规范（Conventional Commits）
 
@@ -55,12 +71,21 @@ git push origin dev
 
 ## 5. 本仓库的实际分支与合并记录
 
-本仓库在本地完整复现了上述流程：
+远程仓库 <https://github.com/Lcsong-hash/deepseek-chat> 完整记录了以下流程，`git log --graph --oneline --all --decorate` 与 GitHub 的 Network 图均可查看：
 
-- `main`：仅初始基线提交（`chore: initialize project docs`）+ 最终合并提交（`merge: release v1.0.0 from dev to main`，对应 PR #1），并打标签 `v1.0.0`。
-- `dev`：由 main 创建，依次合并各 feature 分支。
-- `feature/backend-auth`、`feature/backend-conversations`、`feature/backend-chat-stream`、`feature/frontend-auth`、`feature/frontend-chat-ui`、`feature/docker-deploy`：每个任务独立分支开发，`--no-ff` 合并入 dev 后删除。
+- `main`：初始基线提交 `f2ecd63`（`chore: initialize project with specs, plan and gitflow docs`，仅含文档与配置）→ 合并 PR #1（`d41252d`，`Merge pull request #1 from Lcsong-hash/dev`），并打标签 `v1.0.0`。基线之后 `main` 上没有任何直接提交。
+- `dev`：由 `main` 基线创建，依次以 `--no-ff` 合并以下分支：
+  `feature/backend-auth` → `feature/backend-conversations` → `feature/backend-chat-stream` → `feature/frontend-auth` → `feature/frontend-chat-ui` → `feature/docker-deploy`。
+- `hotfix/model-sync`、`hotfix/rename-select`：联调阶段在 `dev` 上发现的缺陷，从 `dev` 切出修复后 `--no-ff` 合并回 `dev`。
+- 功能全部完成且验证通过后：`git push origin dev` → 在 GitHub 创建 [PR #1: release: merge dev into main for v1.0.0](https://github.com/Lcsong-hash/deepseek-chat/pull/1) → 以 Merge commit 方式合并进 `main` → `git tag -a v1.0.0` 并推送标签。
+- 远程仓库保留了 `dev` 与各 `feature/*`、`hotfix/*` 分支，便于核对每个任务独立分支开发的记录（本地合并后按要求删除了已合并的功能分支）。
 
-查看历史：`git log --graph --oneline --all --decorate`。
+常用核对命令：
 
-> 说明：考试/离线环境下没有真实远程仓库，远程保护策略与 PR 流程按上文配置；如需推送，执行 `git remote add origin <url> && git push -u origin main dev --tags` 后按第 3 节在平台设置保护规则与 PR。
+```bash
+git remote -v                       # origin 指向 GitHub
+git branch -r                       # 远程分支列表
+git log --graph --oneline --all --decorate
+gh pr view 1 -R Lcsong-hash/deepseek-chat
+gh api repos/Lcsong-hash/deepseek-chat/branches/main/protection   # 查看 main 保护规则
+```
