@@ -1,0 +1,81 @@
+name: deepseek-chat
+
+services:
+  # ---------- 数据库：MySQL 8.0 ----------
+  mysql:
+    image: mysql:8.0
+    container_name: deepseek-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root123456}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-deepseek_chat}
+      MYSQL_USER: ${MYSQL_USER:-deepseek}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-deepseek}
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-authentication-plugin=mysql_native_password
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+    networks:
+      - deepseek-net
+
+  # ---------- 后端：FastAPI + Uvicorn ----------
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: deepseek-backend
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: mysql+pymysql://${MYSQL_USER:-deepseek}:${MYSQL_PASSWORD:-deepseek}@mysql:3306/${MYSQL_DATABASE:-deepseek_chat}?charset=utf8mb4
+      DB_CONNECT_RETRIES: "30"
+      DB_CONNECT_INTERVAL: "2"
+      SECRET_KEY: ${SECRET_KEY:-change-me-in-production-please-use-a-long-random-string}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-10080}
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+      MODEL_FLASH: ${MODEL_FLASH:-deepseek-chat}
+      MODEL_PRO: ${MODEL_PRO:-deepseek-reasoner}
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
+      MOCK_STREAM_DELAY: ${MOCK_STREAM_DELAY:-0.012}
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - deepseek-net
+
+  # ---------- 前端：React 构建产物 + Nginx ----------
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: deepseek-frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-5173}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - deepseek-net
+
+volumes:
+  mysql_data:
+    name: deepseek_mysql_data
+
+networks:
+  deepseek-net:
+    driver: bridge
