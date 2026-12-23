@@ -79,6 +79,7 @@ remote: - Changes must be made through a pull request.
 - `hotfix/model-sync`、`hotfix/rename-select`：联调阶段在 `dev` 上发现的缺陷，从 `dev` 切出修复后 `--no-ff` 合并回 `dev`。
 - 功能全部完成且验证通过后：`git push origin dev` → 在 GitHub 创建 [PR #1: release: merge dev into main for v1.0.0](https://github.com/Lcsong-hash/deepseek-chat/pull/1) → 以 Merge commit 方式合并进 `main` → `git tag -a v1.0.0` 并推送标签。
 - 远程仓库保留了 `dev` 与各 `feature/*`、`hotfix/*` 分支，便于核对每个任务独立分支开发的记录（本地合并后按要求删除了已合并的功能分支）。
+- **v1.1 迭代（BYOK：用户自带 DeepSeek API Key 登录与计费）**：从 `dev` 切出 `feature/byok-login` 完成后续改动并推送，`--no-ff` 合并回 `dev` 后提交 [PR #3](https://github.com/Lcsong-hash/deepseek-chat/pull/3) 合入 `main`，打标签 `v1.1.0`。
 
 常用核对命令：
 

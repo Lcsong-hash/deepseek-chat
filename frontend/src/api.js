@@ -65,11 +65,21 @@ async function request(path, { method = 'GET', body, auth = true } = {}) {
 }
 
 export const api = {
-  register: (username, password) =>
-    request('/auth/register', { method: 'POST', body: { username, password }, auth: false }),
+  // 注册：密码可选（仅用 API Key 也能注册），apiKey 为 DeepSeek API Key
+  register: (username, { password, apiKey } = {}) => {
+    const body = { username };
+    if (password) body.password = password;
+    if (apiKey) body.api_key = apiKey;
+    return request('/auth/register', { method: 'POST', body, auth: false });
+  },
+  // 账号密码登录
   login: (username, password) =>
     request('/auth/login', { method: 'POST', body: { username, password }, auth: false }),
+  // 用户名 + 该账号绑定的 DeepSeek API Key 登录（对话消耗 Key 主人自己的额度）
+  loginWithApiKey: (username, apiKey) =>
+    request('/auth/login', { method: 'POST', body: { username, api_key: apiKey }, auth: false }),
   me: () => request('/auth/me'),
+  updateApiKey: (apiKey) => request('/auth/api-key', { method: 'PUT', body: { api_key: apiKey } }),
   health: () => request('/health', { auth: false }),
 
   listConversations: () => request('/conversations'),

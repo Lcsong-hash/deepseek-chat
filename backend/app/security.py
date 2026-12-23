@@ -1,12 +1,15 @@
-"""密码哈希与 JWT 签发 / 校验。"""
+"""密码哈希、API Key 加密存储与 JWT 签发 / 校验。"""
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import os
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 
 import jwt
+from cryptography.fernet import Fernet, InvalidToken
 
 from .config import settings
 
@@ -50,3 +53,22 @@ def decode_access_token(token: str) -> int | None:
         return int(sub) if sub is not None else None
     except (jwt.PyJWTError, ValueError, TypeError):
         return None
+
+
+# ---------------------------------------------------------------------------
+# 敏感凭据（用户自己的 DeepSeek API Key）对称加密存储
+# ---------------------------------------------------------------------------
+@lru_cache
+def _fernet(secret: str) -> Fernet:
+    """由 SECRET_KEY 派生出 Fernet 密钥（SHA-256 → urlsafe base64）。"""
+    digest = hashlib.sha256(secret.encode("utf-8")).digest()
+    return Fernet(base64.urlsafe_b64encode(digest))
+
+
+def encrypt_secret(plain: str) -> str:
+    return _fernet(settings.secret_key).encrypt(plain.encode("utf-8")).decode("ascii")
+
+
+def decrypt_secret(token: str) -> str:
+    """解密失败（密钥被更换 / 密文损坏）时抛出 cryptography.fernet.InvalidToken。"""
+    return _fernet(settings.secret_key).decrypt(token.encode("ascii")).decode("utf-8")

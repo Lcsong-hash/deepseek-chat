@@ -5,13 +5,14 @@ import json
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 # ---------- 鉴权 ----------
 class RegisterRequest(BaseModel):
     username: str = Field(min_length=3, max_length=20)
-    password: str = Field(min_length=6, max_length=64)
+    password: str | None = Field(default=None, min_length=6, max_length=64)
+    api_key: str | None = Field(default=None, max_length=128)
 
     @field_validator("username")
     @classmethod
@@ -23,10 +24,34 @@ class RegisterRequest(BaseModel):
             raise ValueError("用户名只能包含字母、数字、下划线、短横线和中文")
         return v
 
+    @model_validator(mode="after")
+    def require_credential(self) -> "RegisterRequest":
+        if not self.password and not self.api_key:
+            raise ValueError("请设置密码或填写 DeepSeek API Key")
+        if self.api_key is not None:
+            self.api_key = self.api_key.strip() or None
+        return self
+
 
 class LoginRequest(BaseModel):
+    """登录支持两种凭据：账号密码，或该账号绑定的 DeepSeek API Key。"""
+
     username: str = Field(min_length=1, max_length=20)
-    password: str = Field(min_length=1, max_length=64)
+    password: str | None = Field(default=None, min_length=1, max_length=64)
+    api_key: str | None = Field(default=None, max_length=128)
+
+    @model_validator(mode="after")
+    def require_credential(self) -> "LoginRequest":
+        self.username = self.username.strip()
+        if self.api_key is not None:
+            self.api_key = self.api_key.strip() or None
+        if not self.password and not self.api_key:
+            raise ValueError("请输入密码或 API Key")
+        return self
+
+
+class ApiKeyUpdate(BaseModel):
+    api_key: str = Field(min_length=10, max_length=128)
 
 
 class UserOut(BaseModel):
@@ -34,6 +59,8 @@ class UserOut(BaseModel):
 
     id: int
     username: str
+    api_key_hint: str | None = None
+    has_api_key: bool = False
     created_at: datetime
 
 

@@ -15,7 +15,7 @@ const SUGGESTIONS = [
 let seq = 0;
 const nextId = (prefix) => `${prefix}-${Date.now()}-${seq++}`;
 
-export default function ChatPage({ user, onLogout }) {
+export default function ChatPage({ user, onLogout, onUserUpdate }) {
   const [conversations, setConversations] = useState([]);
   const [activeId, setActiveId] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -29,6 +29,12 @@ export default function ChatPage({ user, onLogout }) {
   const [streaming, setStreaming] = useState(false);
   const [toast, setToast] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  // 绑定 / 更换 DeepSeek API Key 弹窗
+  const [keyModalOpen, setKeyModalOpen] = useState(false);
+  const [keyDraft, setKeyDraft] = useState('');
+  const [keySaving, setKeySaving] = useState(false);
+  const [keyError, setKeyError] = useState('');
 
   const abortRef = useRef(null);
   const containerRef = useRef(null);
@@ -339,6 +345,41 @@ export default function ChatPage({ user, onLogout }) {
     autoScrollRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
   };
 
+  const openKeyModal = () => {
+    setKeyDraft('');
+    setKeyError('');
+    setKeyModalOpen(true);
+  };
+
+  const closeKeyModal = () => {
+    if (keySaving) return;
+    setKeyModalOpen(false);
+    setKeyError('');
+  };
+
+  const handleSaveKey = async (e) => {
+    e.preventDefault();
+    const key = keyDraft.trim();
+    if (!/^sk-[A-Za-z0-9_-]{16,}$/.test(key)) {
+      setKeyError('API Key 格式不正确（应为 sk- 开头，可在 platform.deepseek.com 创建）');
+      return;
+    }
+    setKeySaving(true);
+    setKeyError('');
+    try {
+      const updated = await api.updateApiKey(key);
+      onUserUpdate?.(updated);
+      setKeyModalOpen(false);
+      setKeyDraft('');
+      showToast(`API Key 已更新（${updated.api_key_hint}），后续对话使用你的 Key 计费`);
+    } catch (err) {
+      if (err?.status === 401) onLogout();
+      else setKeyError(err.message || '保存失败，请稍后重试');
+    } finally {
+      setKeySaving(false);
+    }
+  };
+
   const activeConv = conversations.find((c) => c.id === activeId);
   const modelLabel = MODELS.find((m) => m.value === model)?.label || 'DeepSeek';
 
@@ -353,6 +394,7 @@ export default function ChatPage({ user, onLogout }) {
         onRename={handleRename}
         onDelete={handleDelete}
         onLogout={onLogout}
+        onChangeKey={openKeyModal}
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
       />
@@ -406,6 +448,60 @@ export default function ChatPage({ user, onLogout }) {
           onToggleSearch={() => setWebSearch((v) => !v)}
         />
       </main>
+
+      {keyModalOpen && (
+        <div
+          className="modal-mask"
+          role="presentation"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) closeKeyModal();
+          }}
+        >
+          <form
+            className="modal-card"
+            onSubmit={handleSaveKey}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="key-modal-title"
+          >
+            <h3 id="key-modal-title">{user?.has_api_key ? '更换 DeepSeek API Key' : '绑定 DeepSeek API Key'}</h3>
+            <p className="modal-desc">
+              当前：{user?.has_api_key ? user.api_key_hint : '未绑定'}。Key 会先联网校验有效性，再加密保存在服务器，仅用于你本人的对话；
+              保存后立即生效，对话产生的 token 计入新 Key 的账户。
+            </p>
+            <label className="field">
+              <span>新的 API Key</span>
+              <input
+                type="password"
+                value={keyDraft}
+                autoFocus
+                spellCheck={false}
+                autoComplete="off"
+                placeholder="sk-xxxxxxxxxxxxxxxxxxxxxxxx"
+                onChange={(e) => {
+                  setKeyDraft(e.target.value);
+                  if (keyError) setKeyError('');
+                }}
+                maxLength={128}
+                disabled={keySaving}
+              />
+            </label>
+            {keyError && (
+              <div className="auth-error" role="alert">
+                {keyError}
+              </div>
+            )}
+            <div className="modal-actions">
+              <button type="button" className="modal-btn ghost" onClick={closeKeyModal} disabled={keySaving}>
+                取消
+              </button>
+              <button type="submit" className="modal-btn primary" disabled={keySaving}>
+                {keySaving ? '正在校验…' : '校验并保存'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {toast && (
         <div className="toast" role="alert">

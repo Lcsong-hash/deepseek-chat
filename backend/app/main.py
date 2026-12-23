@@ -19,7 +19,10 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     wait_for_database()
     init_db()
-    logger.info("应用启动完成，模型 Key 配置：%s", "已配置" if settings.deepseek_api_key else "未配置（使用离线模拟流）")
+    logger.info(
+        "应用启动完成：平台模型 Key %s；用户可在登录页用自己的 DeepSeek API Key 登录（BYOK，加密存储）",
+        "已配置" if settings.deepseek_api_key else "未配置",
+    )
     yield
 
 
@@ -50,4 +53,5 @@ def health() -> dict:
         "status": "ok",
         "service": settings.app_name,
         "llm_mode": "deepseek" if settings.deepseek_api_key else "mock",
+        "byok_enabled": True,  # 用户用自己 API Key 登录后，对话消耗的是用户自己的额度
     }

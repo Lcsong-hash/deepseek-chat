@@ -15,7 +15,7 @@ from ..database import SessionLocal, get_db
 from ..deps import get_current_user
 from ..models import Conversation, Message, User, utcnow
 from ..schemas import ChatRequest
-from ..services import llm, search
+from ..services import api_keys, llm, search
 from .conversations import get_owned_conversation
 
 logger = logging.getLogger(__name__)
@@ -62,6 +62,8 @@ async def chat_stream(
 
     history.append({"role": "user", "content": payload.content})
     user_id = current.id
+    # 用户自己绑定的 DeepSeek Key（若无则为空，由 llm 回退到平台 Key 或离线模拟）
+    user_api_key = api_keys.decrypt_stored_key(current.api_key_encrypted)
 
     async def event_generator():
         session = SessionLocal()
@@ -132,6 +134,7 @@ async def chat_stream(
                 deep_thinking=payload.deep_thinking,
                 web_search=payload.web_search,
                 sources=sources,
+                api_key=user_api_key,
             ):
                 if await request.is_disconnected():
                     logger.info("客户端已断开，停止生成并保存已输出内容")
@@ -166,6 +169,9 @@ async def chat_stream(
                         conv_row = session.get(Conversation, assistant_msg.conversation_id)
                         if conv_row is not None:
                             conv_row.updated_at = utcnow()
+                        # 一个字都没生成就失败（如 Key 无效 / 余额不足）：不留下空气泡
+                        if error_message and not content_parts and not reasoning_parts and fresh.content == "":
+                            session.delete(fresh)
                         session.commit()
             except Exception:  # noqa: BLE001
                 logger.exception("保存助手消息失败")
