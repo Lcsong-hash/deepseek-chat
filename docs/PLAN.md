@@ -6,6 +6,8 @@
 
 交付一个可一键运行的全栈 AI 聊天应用：React 前端 + FastAPI 后端 + MySQL 8，支持登录注册、SSE 流式对话、Markdown 流式渲染、深度思考、联网搜索、会话管理与 Flash/Pro 模型切换，并通过 Docker Compose 完成三容器编排。
 
+v1.1 追加（BYOK）：用户用自己的 DeepSeek API Key 注册 / 登录，Key 校验后加密入库；之后该用户的所有对话都用他自己的 Key 调模型，token 计入用户自己的账户。
+
 ## 2. 工作分解（WBS）与分支映射
 
 | 任务 | 内容 | 产出 | 对应分支 |
@@ -21,6 +23,7 @@
 | T8 | 容器化：前后端 Dockerfile、Nginx 配置 | `backend/Dockerfile`、`frontend/Dockerfile`、`frontend/nginx.conf` | `feature/docker-deploy` |
 | T9 | Compose 三容器编排与联调 | `docker-compose.yml`、`.env.example`、`README.md` | `feature/docker-deploy` |
 | T10 | 集成验证、PR 合并到 main | 测试报告、合并记录 | `dev` → `main`（PR） |
+| T11 | BYOK：API Key 注册/登录、校验、加密存储、按用户 Key 调用模型、更换 Key 弹窗、真实 Key 联调与新增测试 | `services/api_keys.py`、`routers/auth.py`、`routers/chat.py`、`services/llm.py`、`LoginPage.jsx`、`Sidebar.jsx`、`ChatPage.jsx`、`tests/test_api.py` | `feature/byok-login` → `dev` → `main`（PR） |
 
 ## 3. 里程碑
 
@@ -67,12 +70,14 @@
 - [ ] `docker compose up -d --build` 三容器运行正常
 - [ ] 浏览器/接口联调：注册 → 登录 → 新建会话 → 开启深度思考+联网搜索 → 流式回答 → 重命名 → 切换模型 → 删除会话
 - [ ] `git log --graph` 可见 dev 与 feature 分支合并记录，main 仅含基线提交与发布合并
+- [ ] BYOK：真实 Key 注册/API Key 登录成功；Flash 流式真实回答；Pro + 深度思考返回 reasoning；余额不足/失效 Key 明确报错且不产生模拟内容；数据库无明文 Key
 
 ## 6. 风险与应对
 
 | 风险 | 应对 |
 | --- | --- |
-| 考试环境无外网 / 无 API Key | 后端内置离线模拟流与模拟搜索，配置 Key 自动切真实接口 |
+| 考试环境无外网 / 无 API Key | 后端内置离线模拟流与模拟搜索；用户可在登录页填入自己的 DeepSeek Key 走真实接口；配置平台 Key 作为兜底 |
+| 用户 API Key 泄露 | 数据库只存 Fernet 密文 + 脱敏尾号，接口不回传完整 Key，日志不打印；生产环境更换 `SECRET_KEY`；登录时必须与绑定 Key 一致，不能借用他人 Key |
 | MySQL 启动慢导致后端连接失败 | 启动时带重试等待连接；compose 使用 healthcheck + depends_on condition |
 | 浏览器对 POST SSE 的兼容性 | 使用 `fetch` + `ReadableStream` 手动解析，不依赖 `EventSource`（仅支持 GET） |
 | Nginx 缓冲导致流式输出被攒包 | `proxy_buffering off; proxy_cache off; proxy_http_version 1.1; chunked_transfer_encoding on` |
@@ -88,3 +93,10 @@
 | 2:20–2:50 | Dockerfile、Nginx、Compose 编排与联调 |
 | 2:50–3:20 | 端到端验收、修复、截图/录屏 |
 | 3:20–3:30 | 合并 PR、打 tag、整理提交 |
+
+## 8. v1.1 BYOK 追加说明
+
+- 后端：`security.py` 增加 Fernet 加解密；`services/api_keys.py` 负责格式校验、调用 `GET {DEEPSEEK_BASE_URL}/models` 校验 Key（不耗 token）、脱敏；`User` 增加 `api_key_encrypted` / `api_key_hint`，`password_hash` 允许为空；`auth.py` 的注册/登录改为 `async`，新增 `PUT /api/auth/api-key`；`chat.py` 解密当前用户 Key 传给 `llm.generate_stream(api_key=...)`。
+- 模型：默认模型名改为真实 API 可用的 `deepseek-flash` / `deepseek-v4-pro`；有 Key 时调用失败直接抛错（401 / 402 / 429 映射为友好提示），不再降级为模拟内容。
+- 前端：登录页默认 API Key 登录、可切换密码登录；注册表单要求 Key；侧栏显示 `个人 Key sk-…xxxx` 与「更换 Key」弹窗；收到 `error` 事件时展示错误气泡与 toast。
+- 数据库变更：`users` 新增两列并放开 `password_hash` 非空约束（已有库执行 `ALTER TABLE`，新库由 `init_db()` 自动创建）。

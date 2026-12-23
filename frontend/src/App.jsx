@@ -43,6 +43,12 @@ export default function App() {
     setUser(null);
   };
 
+  const handleUserUpdate = (nextUser) => {
+    if (!nextUser) return;
+    setCachedUser(nextUser);
+    setUser(nextUser);
+  };
+
   if (bootstrapping) {
     return (
       <div className="splash-screen">
@@ -54,5 +60,5 @@ export default function App() {
 
   if (!user) return <LoginPage onAuthed={handleAuthed} />;
 
-  return <ChatPage user={user} onLogout={handleLogout} />;
+  return <ChatPage user={user} onLogout={handleLogout} onUserUpdate={handleUserUpdate} />;
 }
