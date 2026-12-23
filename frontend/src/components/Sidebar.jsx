@@ -117,6 +117,7 @@ export default function Sidebar({
   onRename,
   onDelete,
   onLogout,
+  onChangeKey,
   open,
   onClose,
 }) {
@@ -160,13 +161,24 @@ export default function Sidebar({
             <div className="avatar">{(user?.username || 'U').slice(0, 1).toUpperCase()}</div>
             <div className="user-meta">
               <div className="user-name">{user?.username}</div>
-              <div className="user-status">已登录 · 数据云端同步</div>
+              <div className="user-status" title="对话使用的 DeepSeek API Key（仅显示脱敏尾号）">
+                {user?.has_api_key ? `个人 Key ${user.api_key_hint}` : '未绑定 API Key'}
+              </div>
             </div>
           </div>
-          <button type="button" className="logout-btn" title="退出登录" onClick={onLogout}>
-            <IconLogout width={17} height={17} />
-            <span>退出</span>
-          </button>
+          <div className="footer-actions">
+            <button type="button" className="logout-btn key-btn" title="绑定或更换 DeepSeek API Key" onClick={onChangeKey}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="7.5" cy="15.5" r="4.5" />
+                <path d="M10.8 12.2 20 3M15 8l3 3M18 5l2.5 2.5" />
+              </svg>
+              <span>更换 Key</span>
+            </button>
+            <button type="button" className="logout-btn" title="退出登录" onClick={onLogout}>
+              <IconLogout width={17} height={17} />
+              <span>退出</span>
+            </button>
+          </div>
         </div>
       </aside>
     </>

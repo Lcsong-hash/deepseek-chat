@@ -1,4 +1,7 @@
-"""大模型服务：优先调用 DeepSeek 官方 API（OpenAI 兼容），未配置 Key 时使用离线模拟流。
+"""大模型服务：优先调用 DeepSeek 官方 API（OpenAI 兼容）。
+
+Key 的优先级：用户自己绑定的 API Key（加密存于 users 表，用量计入该用户账号）
+> 平台环境变量 DEEPSEEK_API_KEY；都没有时使用离线模拟流。
 
 generate_stream() 是统一的异步生成器，产出 {"reasoning": str} 或 {"content": str}。
 """
@@ -16,6 +19,32 @@ import httpx
 from ..config import settings
 
 logger = logging.getLogger(__name__)
+
+
+class DeepSeekApiError(RuntimeError):
+    """DeepSeek 接口返回了非 2xx 状态。"""
+
+    def __init__(self, status_code: int, body: str):
+        self.status_code = status_code
+        self.body = body
+        super().__init__(f"DeepSeek API 返回 {status_code}: {body}")
+
+
+def friendly_api_error(exc: Exception) -> str:
+    """把接口异常转成可以直接展示给用户的提示。"""
+    if isinstance(exc, DeepSeekApiError):
+        if exc.status_code == 401:
+            return "API Key 无效或已失效，请更换 API Key 后重试"
+        if exc.status_code == 402:
+            return "该 API Key 账户余额不足，请充值后再试"
+        if exc.status_code == 429:
+            return "请求过于频繁或并发超限，请稍后再试"
+        if exc.status_code == 400:
+            return f"请求被模型接口拒绝：{exc.body[:160]}"
+        return f"模型接口暂时不可用（HTTP {exc.status_code}），请稍后重试"
+    if isinstance(exc, httpx.TimeoutException):
+        return "连接 DeepSeek 超时，请检查网络后重试"
+    return f"调用 DeepSeek 失败：{str(exc)[:160]}"
 
 MODEL_LABELS = {"flash": "DeepSeek-V4.1-Flash", "pro": "DeepSeek-V4 Pro"}
 SYSTEM_PROMPT = (
@@ -39,7 +68,7 @@ def _resolve_real_model(model: str, deep_thinking: bool) -> str:
 # 真实 DeepSeek API
 # ---------------------------------------------------------------------------
 async def _stream_deepseek(
-    messages: list[dict], system_prompt: str, real_model: str, want_reasoning: bool
+    messages: list[dict], system_prompt: str, real_model: str, want_reasoning: bool, api_key: str
 ) -> AsyncIterator[dict]:
     url = f"{settings.deepseek_base_url.rstrip('/')}/chat/completions"
     payload = {
@@ -49,14 +78,14 @@ async def _stream_deepseek(
         "temperature": 0.7,
     }
     headers = {
-        "Authorization": f"Bearer {settings.deepseek_api_key}",
+        "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
     }
     async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=15.0)) as client:
         async with client.stream("POST", url, json=payload, headers=headers) as resp:
             if resp.status_code >= 400:
                 body = (await resp.aread()).decode("utf-8", "ignore")[:300]
-                raise RuntimeError(f"DeepSeek API 返回 {resp.status_code}: {body}")
+                raise DeepSeekApiError(resp.status_code, body)
             async for line in resp.aiter_lines():
                 if not line or not line.startswith("data:"):
                     continue
@@ -249,8 +278,12 @@ async def generate_stream(
     deep_thinking: bool,
     web_search: bool,
     sources: list[dict] | None = None,
+    api_key: str | None = None,
 ) -> AsyncIterator[dict]:
-    """messages 为不含 system 的历史对话；最后一条应为当前用户消息。"""
+    """messages 为不含 system 的历史对话；最后一条应为当前用户消息。
+
+    api_key 为当前登录用户自己的 DeepSeek Key（BYOK）；为空时回退到平台 Key，再没有则用离线模拟流。
+    """
     sources = sources or []
     query = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
 
@@ -268,12 +301,13 @@ async def generate_stream(
                 )
                 break
 
-    if settings.deepseek_api_key:
+    effective_key = (api_key or "").strip() or settings.deepseek_api_key
+    if effective_key:
         real_model = _resolve_real_model(model, deep_thinking)
         system_prompt = f"{SYSTEM_PROMPT}\n今天是 {date.today().isoformat()}。"
         yielded = False
         try:
-            async for chunk in _stream_deepseek(llm_messages, system_prompt, real_model, deep_thinking):
+            async for chunk in _stream_deepseek(llm_messages, system_prompt, real_model, deep_thinking, effective_key):
                 yielded = True
                 yield chunk
             return
@@ -282,11 +316,9 @@ async def generate_stream(
         except Exception as exc:  # noqa: BLE001
             logger.warning("DeepSeek API 调用失败: %s", exc)
             if not yielded:
-                # 尚未产出任何内容时优雅降级到离线模拟，保证页面可用
-                async for chunk in _mock_stream(query, model, deep_thinking, web_search, sources):
-                    yield chunk
-                return
-            yield {"content": f"\n\n> 模型接口中断：{str(exc)[:120]}"}
+                # 有 Key 时不再悄悄降级为模拟内容，直接抛出友好错误，避免用户误以为在消耗自己的额度
+                raise RuntimeError(friendly_api_error(exc)) from exc
+            yield {"content": f"\n\n> 模型接口中断：{friendly_api_error(exc)}"}
             return
 
     async for chunk in _mock_stream(query, model, deep_thinking, web_search, sources):

@@ -30,8 +30,9 @@ class Settings(BaseSettings):
     # 大模型（OpenAI 兼容协议）
     deepseek_api_key: str = ""
     deepseek_base_url: str = "https://api.deepseek.com"
-    model_flash: str = "deepseek-chat"
-    model_pro: str = "deepseek-reasoner"
+    # 与 DeepSeek 平台当前模型列表一致（GET /models）
+    model_flash: str = "deepseek-flash"
+    model_pro: str = "deepseek-v4-pro"
 
     # 联网搜索（Tavily，可选；不配置则使用离线模拟结果）
     tavily_api_key: str = ""
